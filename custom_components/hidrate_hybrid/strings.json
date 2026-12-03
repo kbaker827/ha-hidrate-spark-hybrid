@@ -54,6 +54,21 @@
           "username": "Email",
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Change the HidrateSpark account",
+        "menu_options": {
+          "reconfigure_account": "Sign in again",
+          "reconfigure_remove_cloud": "Stop using the cloud (Bluetooth only)"
+        }
+      },
+      "reconfigure_account": {
+        "title": "HidrateSpark account",
+        "description": "Adding an account to a Bluetooth-only bottle turns on hybrid mode: sips your phone synced are read too, and sips Home Assistant reads are uploaded. Uses the unofficial HidrateSpark cloud API.",
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -65,7 +80,9 @@
       "already_configured": "This bottle or account is already set up.",
       "no_bottles_found": "No HidrateSpark bottles in range. Close the phone app, take a sip to wake the bottle, and check a Bluetooth adapter or ESPHome proxy is near it.",
       "reauth_successful": "Signed in again.",
-      "not_supported": "This isn't a HidrateSpark bottle's main Bluetooth identity."
+      "not_supported": "This isn't a HidrateSpark bottle's main Bluetooth identity.",
+      "wrong_account": "That's a different HidrateSpark account from the one this entry uses. To use another account, add it as a new entry.",
+      "reconfigure_successful": "Saved."
     }
   },
   "options": {
@@ -155,6 +172,9 @@
             "name": "Best streak"
           }
         }
+      },
+      "left_today": {
+        "name": "Left to drink today"
       }
     },
     "binary_sensor": {
@@ -259,6 +279,12 @@
     },
     "pick_entry": {
       "message": "You have more than one HidrateSpark entry: choose which one with config_entry_id."
+    },
+    "time_in_future": {
+      "message": "The drink's time is in the future."
+    },
+    "time_too_old": {
+      "message": "Drinks can be logged up to 7 days back."
     }
   }
 }

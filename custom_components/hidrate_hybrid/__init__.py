@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
@@ -14,7 +16,9 @@ from homeassistant.core import (
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_AMOUNT,
@@ -22,6 +26,7 @@ from .const import (
     ATTR_TIME,
     DOMAIN,
     SERVICE_LOG_DRINK,
+    STORAGE_VERSION,
 )
 from .coordinator import HidrateConfigEntry, HidrateCoordinator
 from .entity import device_info
@@ -47,6 +52,9 @@ LOG_DRINK_SCHEMA = vol.Schema(
     }
 )
 
+# How far back a drink can be logged. Older days' totals are already settled.
+MAX_LOG_AGE = timedelta(days=7)
+
 
 def _pick_entry(hass: HomeAssistant, entry_id: str | None) -> HidrateCoordinator:
     entries = [
@@ -70,9 +78,20 @@ def _pick_entry(hass: HomeAssistant, entry_id: str | None) -> HidrateCoordinator
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def log_drink(call: ServiceCall) -> ServiceResponse:
         coordinator = _pick_entry(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
-        sip = await coordinator.async_log_drink(
-            call.data[ATTR_AMOUNT], call.data.get(ATTR_TIME)
-        )
+        when = call.data.get(ATTR_TIME)
+        if when is not None:
+            # A time picked in the UI has no zone: it means local time.
+            when = dt_util.as_local(when)
+            now = dt_util.utcnow()
+            if when > now + timedelta(minutes=1):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="time_in_future"
+                )
+            if when < now - MAX_LOG_AGE:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="time_too_old"
+                )
+        sip = await coordinator.async_log_drink(call.data[ATTR_AMOUNT], when)
         return {
             "amount_ml": sip.amount_ml,
             "time": sip.time.isoformat(),
@@ -116,3 +135,8 @@ async def _async_options_updated(
 
 async def async_unload_entry(hass: HomeAssistant, entry: HidrateConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HidrateConfigEntry) -> None:
+    """Delete the saved sips and settings along with the entry."""
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()

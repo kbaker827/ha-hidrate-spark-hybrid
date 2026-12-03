@@ -101,6 +101,16 @@ def _bottle_size_schema(default: float = DEFAULT_BOTTLE_ML) -> vol.Schema:
     )
 
 
+CLOUD_KEYS = frozenset(
+    {
+        CONF_USERNAME,
+        CONF_PASSWORD,
+        CONF_USER_ID,
+        CONF_SESSION_TOKEN,
+        CONF_INSTALLATION_ID,
+    }
+)
+
 CREDENTIALS_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME): TextSelector(
@@ -304,6 +314,10 @@ class HidrateConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             creds, errors = await self._async_check_cloud(user_input)
             if creds:
+                known = entry.data.get(CONF_USER_ID)
+                if known and creds[CONF_USER_ID] != known:
+                    # Another account would silently mix someone else's sips in.
+                    return self.async_abort(reason="wrong_account")
                 return self.async_update_reload_and_abort(entry, data_updates=creds)
         return self.async_show_form(
             step_id="reauth_confirm",
@@ -312,6 +326,52 @@ class HidrateConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    # -- reconfigure: add, change or remove the HidrateSpark account ---------
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if self._get_reconfigure_entry().data[CONF_MODE] == MODE_HYBRID:
+            return self.async_show_menu(
+                step_id="reconfigure",
+                menu_options=["reconfigure_account", "reconfigure_remove_cloud"],
+            )
+        return await self.async_step_reconfigure_account()
+
+    async def async_step_reconfigure_account(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Sign in again, or add an account to a Bluetooth-only bottle (hybrid)."""
+        entry = self._get_reconfigure_entry()
+        mode = entry.data[CONF_MODE]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            creds, errors = await self._async_check_cloud(user_input)
+            if creds:
+                known = entry.data.get(CONF_USER_ID)
+                if known and creds[CONF_USER_ID] != known:
+                    return self.async_abort(reason="wrong_account")
+                new_mode = MODE_CLOUD if mode == MODE_CLOUD else MODE_HYBRID
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={CONF_MODE: new_mode, **creds}
+                )
+        return self.async_show_form(
+            step_id="reconfigure_account",
+            data_schema=self.add_suggested_values_to_schema(
+                CREDENTIALS_SCHEMA, {CONF_USERNAME: entry.data.get(CONF_USERNAME)}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure_remove_cloud(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Hybrid back to Bluetooth only. Sips already read are kept."""
+        entry = self._get_reconfigure_entry()
+        data = {k: v for k, v in entry.data.items() if k not in CLOUD_KEYS}
+        data[CONF_MODE] = MODE_BLUETOOTH
+        return self.async_update_reload_and_abort(entry, data=data)
 
 
 class HidrateOptionsFlow(OptionsFlow):

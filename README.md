@@ -33,6 +33,7 @@ Tip: close the HidrateSpark phone app (or turn off its Bluetooth) during setup. 
 | Water today | ✅ | ✅ | mL, resets at local midnight. HA keeps long-term history of it for charts. |
 | Water yesterday, 7-day average | ✅ | ✅ | |
 | Goal progress / Daily goal | ✅ | ✅ | Goal comes from the cloud when it can be read, otherwise from **Local daily goal** |
+| Left to drink today | ✅ | ✅ | Goal minus today's total, never below 0 |
 | Goal streak | ✅ | ✅ | Days in a row you hit your goal (best streak as an attribute) |
 | Behind pace | ✅ | ✅ | On when you're behind an even pace from wake time to bedtime |
 | Sips today, Last sip, Last sip time | ✅ | ✅ | |
@@ -55,6 +56,7 @@ can't reach it. Turning reminders off clears them from the bottle.
 
 Action **HidrateSpark Hybrid: Log a drink** (`hidrate_hybrid.log_drink`) adds a drink
 that didn't come from the bottle. It's uploaded to your HidrateSpark account if uploads are on.
+Leave out `time` for now, or give a time up to 7 days back.
 
 ```yaml
 action: hidrate_hybrid.log_drink
@@ -107,6 +109,19 @@ actions:
 * **Upload to the cloud** – sips read over Bluetooth and drinks you log in Home Assistant.
 * **Your day** – wake time and bedtime, for *Behind pace* and reminder times.
 * **Glow reminders** – see above.
+
+### Adding, changing or removing the HidrateSpark account
+
+**Settings → Devices & services → HidrateSpark Hybrid → ⋮ → Reconfigure**:
+
+* **Bluetooth only** – add your HidrateSpark account to switch to hybrid mode.
+* **Hybrid** – sign in again, or stop using the cloud and go back to Bluetooth only. Sips already read are kept.
+* **Cloud only** – sign in again.
+
+The entry stays tied to one HidrateSpark account. To use a different one, add it as a new entry.
+
+If the cloud rejects your password in hybrid mode, Home Assistant asks you to sign in
+again, and the bottle keeps syncing over Bluetooth until you do.
 
 ## Supported bottles
 

@@ -221,6 +221,9 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self._force_cloud = False
         self.bottle_error: str | None = None
         self.cloud_error: str | None = None
+        # Hybrid only: the cloud refused the password. The bottle keeps syncing
+        # while the user re-enters it; the reload after reauth clears this.
+        self.cloud_auth_lost = False
 
         self.cloud: HidrateCloud | None = None
         if self.has_cloud:
@@ -254,7 +257,7 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self.ledger = Ledger.from_dict(data.get("ledger"))
         self.local_goal_ml = float(data.get("goal_ml", DEFAULT_GOAL_ML))
         self.glow_colour = data.get("glow_colour")
-        self.raw_frames = data.get("raw_frames", [])
+        self.raw_frames = data.get("raw_frames", [])[-MAX_RAW_FRAMES:]
         self.bottle_meta = data.get("bottle", {})
         marks = data.get("last_marks")
         self.last_marks = tuple(marks) if marks else None  # type: ignore[assignment]
@@ -367,11 +370,11 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self._rerecord([sip])
         await self._async_save()
         self._fire_sip(sip)
-        if self.upload_enabled:
+        if self.upload_enabled and not self.cloud_auth_lost:
             try:
                 await self._async_upload_pending()
-            except ConfigEntryAuthFailed:
-                self.config_entry.async_start_reauth(self.hass)
+            except ConfigEntryAuthFailed as err:
+                self._lose_cloud_auth(err)
         self._refresh_view()
         return sip
 
@@ -499,20 +502,48 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
 
     async def _async_update_data(self) -> HidrateData:
         now = dt_util.utcnow()
-        if self.has_cloud and (
-            self._force_cloud
-            or self._due(self._cloud_last_attempt, self.cloud_interval, now)
+        if (
+            self.has_cloud
+            and not self.cloud_auth_lost
+            and (
+                self._force_cloud
+                or self._due(self._cloud_last_attempt, self.cloud_interval, now)
+            )
         ):
             self._force_cloud = False
-            await self._async_sync_cloud()
+            try:
+                await self._async_sync_cloud()
+            except ConfigEntryAuthFailed as err:
+                self._lose_cloud_auth(err)
         if self.has_bottle and (
             self._force_ble or self._due(self._ble_last_attempt, self.ble_interval, now)
         ):
             self._force_ble = False
             await self._async_sync_bottle()
-        if self.upload_enabled and self.ledger.pending_uploads():
-            await self._async_upload_pending()
+        if (
+            self.upload_enabled
+            and not self.cloud_auth_lost
+            and self.ledger.pending_uploads()
+        ):
+            try:
+                await self._async_upload_pending()
+            except ConfigEntryAuthFailed as err:
+                self._lose_cloud_auth(err)
         return self._build()
+
+    @callback
+    def _lose_cloud_auth(self, err: ConfigEntryAuthFailed) -> None:
+        """The cloud refused the password.
+
+        Cloud only: fail the update, so Home Assistant asks for the password.
+        Hybrid: ask for it too, but keep syncing the bottle in the meantime.
+        """
+        if not self.has_bottle:
+            raise err
+        _LOGGER.warning("HidrateSpark cloud refused the login: %s", err)
+        self.cloud_auth_lost = True
+        self.cloud_error = str(err)
+        self.config_entry.async_start_reauth(self.hass)
 
     async def async_sync_now(self) -> None:
         self._force_ble = self.has_bottle
@@ -740,6 +771,7 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         frame = received.frame
         when = received.sip_time
         self.raw_frames.append({"t": when.isoformat(), "hex": frame.raw.hex()})
+        del self.raw_frames[:-MAX_RAW_FRAMES]
         if frame.marks_usable:
             self.last_marks = (frame.low, frame.high)  # type: ignore[assignment]
         if (left := frame.left_ml(self.bottle_ml)) is not None:
