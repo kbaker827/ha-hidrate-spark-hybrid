@@ -1,0 +1,23 @@
+{
+  "domain": "hidrate_hybrid",
+  "name": "HidrateSpark Hybrid",
+  "bluetooth": [
+    {
+      "service_uuid": "45855422-6565-4cd7-a2a9-fe8af41b85e8",
+      "connectable": true
+    },
+    {
+      "local_name": "h2o*",
+      "connectable": true
+    }
+  ],
+  "codeowners": ["@kbaker827"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/kbaker827/ha-hidrate-spark-hybrid",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/kbaker827/ha-hidrate-spark-hybrid/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

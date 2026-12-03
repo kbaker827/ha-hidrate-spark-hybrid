@@ -1,0 +1,109 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Set up HidrateSpark",
+        "description": "How do you want to connect?",
+        "menu_options": {
+          "pick_bottle": "My bottle over Bluetooth (local, optional cloud)",
+          "cloud_only": "My HidrateSpark account only (cloud)"
+        }
+      },
+      "pick_bottle": {
+        "title": "Pick your bottle",
+        "description": "Bottles seen by your Bluetooth adapters and ESPHome Bluetooth proxies. Close the HidrateSpark phone app first: the bottle accepts one connection at a time.",
+        "data": { "address": "Bottle" }
+      },
+      "bottle_size": {
+        "title": "Bottle size",
+        "description": "How much does {name} hold, in mL? ({sizes})",
+        "data": { "bottle_ml": "Bottle size" }
+      },
+      "add_cloud": {
+        "title": "Also use the HidrateSpark cloud?",
+        "description": "Hybrid mode also reads sips your phone synced, uses your app goal, and uploads the sips Home Assistant reads so the app stays complete. Reading a sip over Bluetooth removes it from the bottle, so without the cloud the app won't see those sips.",
+        "menu_options": {
+          "cloud_hybrid": "Yes, add my HidrateSpark account (hybrid)",
+          "finish_bluetooth": "No, Bluetooth only"
+        }
+      },
+      "cloud_hybrid": {
+        "title": "HidrateSpark account",
+        "description": "Uses the unofficial HidrateSpark cloud API. It can change without notice; Bluetooth keeps working if it does.",
+        "data": { "username": "Email", "password": "Password" }
+      },
+      "cloud_only": {
+        "title": "HidrateSpark account",
+        "description": "Uses the unofficial HidrateSpark cloud API. Sips appear after your phone app has synced them.",
+        "data": { "username": "Email", "password": "Password" }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to HidrateSpark again",
+        "data": { "username": "Email", "password": "Password" }
+      }
+    },
+    "error": {
+      "invalid_auth": "Wrong email or password.",
+      "cannot_connect": "Couldn't reach the HidrateSpark cloud.",
+      "unknown": "Unexpected error. Check the logs."
+    },
+    "abort": {
+      "already_configured": "This bottle or account is already set up.",
+      "no_bottles_found": "No HidrateSpark bottles in range. Close the phone app, take a sip to wake the bottle, and check a Bluetooth adapter or ESPHome proxy is near it.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HidrateSpark options",
+        "data": {
+          "bottle_ml": "Bottle size (mL)",
+          "ble_interval": "Bluetooth sync every (minutes)",
+          "cloud_interval": "Cloud sync every (minutes)",
+          "push_totals": "Send today's total and goal to the bottle (keeps its glow reminders right)",
+          "upload_to_cloud": "Upload sips read over Bluetooth to the HidrateSpark cloud"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "water_today": { "name": "Water today" },
+      "goal_progress": { "name": "Goal progress" },
+      "daily_goal": { "name": "Daily goal" },
+      "sips_today": { "name": "Sips today" },
+      "last_sip_amount": { "name": "Last sip" },
+      "last_sip_time": { "name": "Last sip time" },
+      "water_left": { "name": "Water left in bottle" },
+      "battery": { "name": "Battery" },
+      "bottle_last_sync": { "name": "Last bottle sync" },
+      "cloud_last_sync": { "name": "Last cloud sync" },
+      "cloud_total_today": { "name": "Cloud total today" },
+      "pending_uploads": { "name": "Sips waiting to upload" }
+    },
+    "binary_sensor": {
+      "charging": { "name": "Charging" },
+      "needs_calibration": { "name": "Needs calibration" }
+    },
+    "button": {
+      "sync_now": { "name": "Sync now" },
+      "find_bottle": { "name": "Find bottle" },
+      "calibrate_empty": { "name": "Calibrate empty" },
+      "calibrate_full": { "name": "Calibrate full" }
+    },
+    "number": {
+      "goal": { "name": "Local daily goal" }
+    },
+    "select": {
+      "glow_colour": {
+        "name": "Glow colour",
+        "state": {
+          "rainbow": "Rainbow", "blue": "Blue", "red": "Red", "gold": "Gold",
+          "lime": "Lime", "aqua": "Aqua", "purple": "Purple", "white": "White"
+        }
+      }
+    }
+  }
+}
