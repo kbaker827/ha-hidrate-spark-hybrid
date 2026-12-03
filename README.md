@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/kbaker827/ha-hidrate-spark-hybrid/main/custom_components/hidrate_hybrid/brand/icon@2x.png" alt="HidrateSpark Hybrid icon: a water bottle with a droplet" width="128">
+</p>
+
 # HidrateSpark Hybrid for Home Assistant
 
 Track your HidrateSpark smart water bottle in Home Assistant, using **any of three
@@ -94,6 +98,51 @@ actions:
   - action: light.turn_on
     target: { entity_id: light.desk }
     data: { color_name: aqua, flash: short }
+```
+
+### Example automations
+
+Ready-to-import files are in [`examples/automations`](examples/automations). Each one
+says at the top which entity IDs and actions to change for your setup. To use one,
+create a new automation, open ⋮ → **Edit in YAML**, and paste it in.
+
+**Goal reached** ([`goal_reached_notification.yaml`](examples/automations/goal_reached_notification.yaml)):
+sends a notification the first time today's total reaches your goal. *Goal progress*
+resets at midnight, so it fires at most once a day.
+
+```yaml
+alias: "HidrateSpark: goal reached"
+description: "Send a notification the first time today's water goal is reached."
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.hidratespark_h2o1a2b3_goal_progress
+    above: 99.9
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: "Water goal reached 💧"
+      message: >
+        You've had {{ states('sensor.hidratespark_h2o1a2b3_water_today') | int }} mL today.
+        Nice work!
+```
+
+**Log a glass with an NFC tag** ([`log_glass_with_nfc_tag.yaml`](examples/automations/log_glass_with_nfc_tag.yaml)):
+scan a tag by the tap or the coffee machine with the Home Assistant app to log a glass
+that didn't come from the bottle.
+
+```yaml
+alias: "HidrateSpark: log a glass with an NFC tag"
+description: "Scan an NFC tag to log a 250 mL glass of water."
+mode: queued
+triggers:
+  - trigger: tag
+    tag_id: kitchen-water-glass
+actions:
+  - action: hidrate_hybrid.log_drink
+    data:
+      amount_ml: 250
+      # config_entry_id: 0123456789abcdef0123456789abcdef
 ```
 
 ### Staying in step with the phone app
