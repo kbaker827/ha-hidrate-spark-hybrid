@@ -1,6 +1,8 @@
-"""Binary sensors (bottle only)."""
+"""Binary sensors."""
 
 from __future__ import annotations
+
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -20,14 +22,30 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     c = entry.runtime_data
-    if not c.has_bottle:
-        return
-    async_add_entities(
-        [
+    entities: list[BinarySensorEntity] = [HidrateBehindPace(c, "behind_pace")]
+    if c.has_bottle:
+        entities += [
             HidrateCharging(c, "charging"),
             HidrateNeedsCalibration(c, "needs_calibration"),
         ]
-    )
+    async_add_entities(entities)
+
+
+class HidrateBehindPace(HidrateEntity, BinarySensorEntity):
+    """On when today's total is behind an even pace from wake time to bedtime."""
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.coordinator.data.behind
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = self.coordinator.data
+        expected = d.expected_ml or 0.0
+        return {
+            "expected_ml": d.expected_ml,
+            "behind_by_ml": round(max(0.0, expected - d.today_ml), 1),
+        }
 
 
 class HidrateCharging(HidrateEntity, BinarySensorEntity):

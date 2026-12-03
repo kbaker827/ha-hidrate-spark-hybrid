@@ -103,7 +103,13 @@ async def test_status_and_controls():
     assert status.battery == 87 and status.charge.charging and status.weight == 1500
     await session.glow("flash")
     await session.calibrate("empty")
-    await session.push_totals(592, 1242, 621)
+    await session.write_many(
+        [
+            (p.COMMANDS, p.cmd_today_total(592, session.info.firmware)),
+            (p.COMMANDS, p.cmd_goal(1242, 621)),
+            (p.GLOW_COLOUR, b"\x00\x00\x00\x00"),  # this bottle has none: skipped
+        ]
+    )
     assert bottle.writes == [
         (p.GLOW_NOW, bytes([0x34])),
         (p.COMMANDS, bytes([0x40])),

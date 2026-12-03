@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -17,7 +18,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import (
+    async_track_time_change,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -41,30 +45,45 @@ from .cloud import (
 from .const import (
     ADVERT_RETRY_SECONDS,
     CONF_ADDRESS,
+    CONF_BED_TIME,
     CONF_BLE_INTERVAL,
     CONF_BOTTLE_ML,
     CONF_CLOUD_INTERVAL,
+    CONF_GOAL_GLOW,
     CONF_INSTALLATION_ID,
     CONF_LOCAL_NAME,
     CONF_MODE,
     CONF_PUSH_TOTALS,
+    CONF_REMINDER_ALWAYS,
+    CONF_REMINDER_INTERVAL,
+    CONF_REMINDER_STYLE,
+    CONF_REMINDERS,
     CONF_SESSION_TOKEN,
     CONF_UPLOAD,
     CONF_USER_ID,
+    CONF_WAKE_TIME,
+    DEFAULT_BED_TIME,
     DEFAULT_BLE_INTERVAL,
     DEFAULT_BOTTLE_ML,
     DEFAULT_CLOUD_INTERVAL,
     DEFAULT_GOAL_ML,
+    DEFAULT_REMINDER_INTERVAL,
+    DEFAULT_REMINDER_STYLE,
+    DEFAULT_WAKE_TIME,
     DOMAIN,
+    EVENT_SIP,
     MAX_RAW_FRAMES,
     MAX_UPLOAD_ATTEMPTS,
     MODE_BLUETOOTH,
     MODE_CLOUD,
     MODE_HYBRID,
+    PACE_MARGIN,
     STORAGE_VERSION,
 )
+from .history import DailyHistory
 from .ledger import (
     SOURCE_BOTTLE,
+    SOURCE_MANUAL,
     UPLOAD_ATTEMPTED,
     UPLOAD_DONE,
     UPLOAD_FAILED,
@@ -100,13 +119,31 @@ class HidrateData:
     cloud_last_sync: datetime | None = None
     bottle_error: str | None = None
     cloud_error: str | None = None
+    yesterday_ml: float | None = None
+    average_7d_ml: float | None = None
+    streak: int = 0
+    best_streak: int = 0
+    expected_ml: float | None = None
+    sip_glow: bool | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def behind(self) -> bool | None:
+        if self.expected_ml is None:
+            return None
+        return self.today_ml < self.expected_ml - self.goal_ml * PACE_MARGIN
 
     @property
     def progress(self) -> float | None:
         if not self.goal_ml:
             return None
         return round(min(999.0, self.today_ml / self.goal_ml * 100), 1)
+
+
+def time_to_seconds(value: str) -> int:
+    parts = [int(x) for x in str(value).split(":")]
+    parts += [0] * (3 - len(parts))
+    return (parts[0] * 3600 + parts[1] * 60 + parts[2]) % p.SECONDS_IN_DAY
 
 
 def normalise_name(name: str | None) -> str:
@@ -143,10 +180,18 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
             update_interval=min(intervals),
         )
         self.bottle_ml: float = float(opts.get(CONF_BOTTLE_ML, DEFAULT_BOTTLE_ML))
-        self.upload_enabled: bool = (
-            self.has_cloud and self.has_bottle and opts.get(CONF_UPLOAD, True)
-        )
+        # Upload bottle sips and drinks logged in HA to the cloud.
+        self.upload_enabled: bool = self.has_cloud and opts.get(CONF_UPLOAD, True)
         self.push_totals: bool = opts.get(CONF_PUSH_TOTALS, True)
+        self.reminders: bool = self.has_bottle and opts.get(CONF_REMINDERS, False)
+        self.wake_s = time_to_seconds(opts.get(CONF_WAKE_TIME, DEFAULT_WAKE_TIME))
+        self.bed_s = time_to_seconds(opts.get(CONF_BED_TIME, DEFAULT_BED_TIME))
+        self.reminder_interval = int(
+            opts.get(CONF_REMINDER_INTERVAL, DEFAULT_REMINDER_INTERVAL)
+        )
+        self.reminder_style: str = opts.get(CONF_REMINDER_STYLE, DEFAULT_REMINDER_STYLE)
+        self.reminder_always: bool = opts.get(CONF_REMINDER_ALWAYS, False)
+        self.goal_glow: bool = opts.get(CONF_GOAL_GLOW, True)
 
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
@@ -161,6 +206,11 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self.last_marks: tuple[int, int] | None = None
         self.last_left_ml: float | None = None
         self.cloud_snapshot: CloudSnapshot | None = None
+        self.history = DailyHistory()
+        self.sip_glow: bool | None = None  # None: never written, leave the bottle alone
+        self.rows_written: str | None = None  # what the bottle's reminder rows hold
+        self.rows_date: str | None = None
+        self.cloud_seen = False  # first cloud sync doesn't fire sip events
 
         self._ble_lock = asyncio.Lock()
         self._ble_last_attempt: datetime | None = None
@@ -209,6 +259,13 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         marks = data.get("last_marks")
         self.last_marks = tuple(marks) if marks else None  # type: ignore[assignment]
         self.last_left_ml = data.get("last_left_ml")
+        self.history = DailyHistory.from_dict(data.get("history"))
+        self.sip_glow = data.get("sip_glow")
+        self.rows_written = data.get("rows_written")
+        self.rows_date = data.get("rows_date")
+        self.cloud_seen = data.get("cloud_seen", False)
+        self._backfill_history()
+        self._backfill_uploads()
         for key, attr in (
             ("ble_last_ok", "_ble_last_ok"),
             ("cloud_last_ok", "_cloud_last_ok"),
@@ -226,6 +283,11 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
                 "bottle": self.bottle_meta,
                 "last_marks": list(self.last_marks) if self.last_marks else None,
                 "last_left_ml": self.last_left_ml,
+                "history": self.history.to_dict(),
+                "sip_glow": self.sip_glow,
+                "rows_written": self.rows_written,
+                "rows_date": self.rows_date,
+                "cloud_seen": self.cloud_seen,
                 "ble_last_ok": self._ble_last_ok.isoformat()
                 if self._ble_last_ok
                 else None,
@@ -235,15 +297,111 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
             }
         )
 
+    def _backfill_history(self) -> None:
+        """Fill per-day totals from sips already in the ledger (e.g. after an upgrade)."""
+        tz = dt_util.get_default_time_zone()
+        for day in {s.time.astimezone(tz).date() for s in self.ledger.sips}:
+            if self.history.total(day) is None:
+                self.history.record(
+                    day, self.ledger.total_for_day(day, tz), self.local_goal_ml
+                )
+
+    def _backfill_uploads(self) -> None:
+        """Turning uploads on later also sends the last 30 days of local sips."""
+        if not self.upload_enabled:
+            return
+        cutoff = dt_util.utcnow() - timedelta(days=30)
+        for sip in self.ledger.sips:
+            if (
+                sip.source in (SOURCE_BOTTLE, SOURCE_MANUAL)
+                and sip.upload == UPLOAD_NONE
+                and not sip.cloud_id
+                and sip.time >= cutoff
+            ):
+                sip.upload = UPLOAD_PENDING
+
+    def _rerecord(self, sips: list[Sip]) -> None:
+        """Late sips (drained after midnight, synced late by the app) change past days."""
+        tz = dt_util.get_default_time_zone()
+        for day in {s.time.astimezone(tz).date() for s in sips}:
+            entry = self.history.days.get(day.isoformat())
+            goal = entry["goal"] if entry else self.local_goal_ml
+            self.history.record(day, self.ledger.total_for_day(day, tz), goal)
+
+    @callback
+    def _fire_sip(self, sip: Sip) -> None:
+        """An event per new drink, for automations (and the logbook)."""
+        tz = dt_util.get_default_time_zone()
+        today = dt_util.now().date()
+        device = dr.async_get(self.hass).async_get_device(
+            identifiers={
+                (DOMAIN, self.config_entry.unique_id or self.config_entry.entry_id)
+            }
+        )
+        self.hass.bus.async_fire(
+            EVENT_SIP,
+            {
+                "config_entry_id": self.config_entry.entry_id,
+                "device_id": device.id if device else None,
+                "name": self.config_entry.title,
+                "amount_ml": sip.amount_ml,
+                "time": sip.time.isoformat(),
+                "source": sip.source,
+                "today_ml": self.ledger.total_for_day(today, tz),
+            },
+        )
+
+    async def async_log_drink(
+        self, amount_ml: float, when: datetime | None = None
+    ) -> Sip:
+        """Record a drink that didn't come from the bottle (a glass, a coffee...)."""
+        when = dt_util.as_utc(when) if when else dt_util.utcnow()
+        sip = Sip(
+            client_id=f"ha-manual-{uuid.uuid4().hex[:20]}",
+            time=when,
+            amount_ml=round(float(amount_ml), 1),
+            source=SOURCE_MANUAL,
+            upload=UPLOAD_PENDING if self.upload_enabled else UPLOAD_NONE,
+        )
+        self.ledger.add_manual(sip)
+        self._rerecord([sip])
+        await self._async_save()
+        self._fire_sip(sip)
+        if self.upload_enabled:
+            try:
+                await self._async_upload_pending()
+            except ConfigEntryAuthFailed:
+                self.config_entry.async_start_reauth(self.hass)
+        self._refresh_view()
+        return sip
+
+    @callback
+    def _refresh_view(self) -> None:
+        """Recompute what entities show without resetting the sync timer."""
+        self.data = self._build()
+        self.async_update_listeners()
+
     @callback
     def async_start_midnight_listener(self) -> Callable[[], None]:
-        """Roll "today" over at local midnight instead of at the next sync."""
+        """Roll "today" over at local midnight, and keep "behind pace" current."""
 
         @callback
-        def _midnight(_now: datetime) -> None:
-            self.async_set_updated_data(self._build())
+        def _tick(_now: datetime) -> None:
+            if self.data is not None:
+                self._refresh_view()
 
-        return async_track_time_change(self.hass, _midnight, hour=0, minute=0, second=5)
+        unsub_midnight = async_track_time_change(
+            self.hass, _tick, hour=0, minute=0, second=5
+        )
+        unsub_interval = async_track_time_interval(
+            self.hass, _tick, timedelta(minutes=5)
+        )
+
+        def _unsub() -> None:
+            unsub_midnight()
+            unsub_interval()
+
+        return _unsub
 
     @callback
     def _update_device(self) -> None:
@@ -381,10 +539,20 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self._remember_cloud_session()
         self.cloud_snapshot = snapshot
         added = self.ledger.merge_cloud_sips(snapshot.sips)
+        removed = self.ledger.remove_deleted_in_cloud(
+            {s["id"] for s in snapshot.sips}, start_yesterday
+        )
         self.cloud_error = None
         self._cloud_last_ok = dt_util.utcnow()
-        if added:
-            _LOGGER.debug("Merged %s new sip(s) from the cloud", added)
+        if added or removed:
+            _LOGGER.debug(
+                "Cloud: %s new sip(s), %s deleted in the app", len(added), len(removed)
+            )
+        self._rerecord(added + removed)
+        if self.cloud_seen:
+            for sip in added:
+                self._fire_sip(sip)
+        self.cloud_seen = True
         await self._async_save()
 
     @callback
@@ -502,15 +670,70 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self._update_device()
         await self._async_save()
 
+    def reminder_plan(self, goal_ml: float) -> p.ReminderPlan | None:
+        if not self.reminders:
+            return None
+        return p.ReminderPlan(
+            goal_ml=goal_ml,
+            wake_s=self.wake_s,
+            bed_s=self.bed_s,
+            interval_min=self.reminder_interval,
+            style=self.reminder_style,
+            always=self.reminder_always,
+            goal_glow=self.goal_glow,
+        )
+
     async def _sync_session(self, session: BottleSession) -> None:
         await session.drain(self._async_on_record)
         self.bottle_status = await session.read_status()
-        if self.push_totals:
-            data = self._build()
-            try:
-                await session.push_totals(data.today_ml, data.goal_ml, self.bottle_ml)
-            except BottleError as err:
-                _LOGGER.debug("Could not push totals to the bottle: %s", err)
+        try:
+            await self._write_settings(session)
+        except BottleError as err:
+            _LOGGER.debug("Could not update the bottle's settings: %s", err)
+
+    async def _write_settings(self, session: BottleSession) -> None:
+        """Today's total, goal, clock, reminder rows and sip glow, as needed."""
+        assert session.info is not None
+        data = self._build()
+        plan = self.reminder_plan(data.goal_ml)
+        today = dt_util.now().date().isoformat()
+        rows_key = (
+            repr((plan, session.info.firmware.raw, self.bottle_ml)) if plan else "off"
+        )
+        if plan is not None:
+            # Older firmware stores "already passed today" in each row: refresh daily.
+            write_rows = rows_key != self.rows_written or today != self.rows_date
+        else:
+            # Wipe once if we ever wrote reminders; otherwise leave the bottle's alone.
+            write_rows = self.rows_written not in (None, "off")
+        if not (self.push_totals or plan or write_rows or self.sip_glow is not None):
+            return
+        now = dt_util.now()
+        writes = p.settings_writes(
+            fw=session.info.firmware,
+            bottle_ml=self.bottle_ml,
+            today_ml=data.today_ml,
+            goal_ml=data.goal_ml,
+            now_s=now.hour * 3600 + now.minute * 60 + now.second,
+            plan=plan,
+            write_rows=write_rows,
+            sip_glow=self.sip_glow,
+        )
+        if not self.push_totals and plan is None:
+            # Reminders need today's total and goal; without them, respect the option.
+            skip = (p.CMD_TODAY_TOTAL, p.CMD_GOAL)
+            writes = [w for w in writes if not (w[0] == p.COMMANDS and w[1][0] in skip)]
+        await session.write_many(writes)
+        if write_rows:
+            self.rows_written, self.rows_date = rows_key, today
+
+    async def async_set_sip_glow(self, on: bool) -> None:
+        await self.async_bottle_command(
+            lambda s: s.write(p.COMMANDS, p.cmd_sip_glow(on))
+        )
+        self.sip_glow = on
+        await self._async_save()
+        self._refresh_view()
 
     async def _async_on_record(self, received: ReceivedFrame) -> None:
         """Save one drained sip. Awaited before the bottle is told to forget it."""
@@ -538,6 +761,8 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
             )
             if self.ledger.add_bottle_sip(sip):
                 _LOGGER.debug("Sip of %.1f mL at %s", sip.amount_ml, when)
+                self._rerecord([sip])
+                self._fire_sip(sip)
         await self._async_save()
 
     async def async_bottle_command(
@@ -554,13 +779,13 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
     async def async_set_goal(self, goal_ml: float) -> None:
         self.local_goal_ml = goal_ml
         await self._async_save()
-        self.async_set_updated_data(self._build())
+        self._refresh_view()
 
     async def async_set_colour(self, name: str) -> None:
         await self.async_bottle_command(lambda s: s.set_colour(name))
         self.glow_colour = name
         await self._async_save()
-        self.async_set_updated_data(self._build())
+        self._refresh_view()
 
     # -- view ---------------------------------------------------------------
 
@@ -587,8 +812,20 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
             goal, source = cloud_goal, "cloud"
 
         charge = self.bottle_status.charge
+        today_ml = self.ledger.total_for_day(today, tz)
+        self.history.record(today, today_ml, goal)
+        now = dt_util.now()
+        now_s = now.hour * 3600 + now.minute * 60 + now.second
         return HidrateData(
-            today_ml=self.ledger.total_for_day(today, tz),
+            today_ml=today_ml,
+            yesterday_ml=self.history.total(today - timedelta(days=1)),
+            average_7d_ml=self.history.average(today),
+            streak=self.history.streak(today),
+            best_streak=self.history.best_streak(),
+            expected_ml=round(
+                p.expected_by_now(goal, self.wake_s, self.bed_s, now_s), 1
+            ),
+            sip_glow=self.sip_glow,
             goal_ml=goal,
             goal_source=source,
             sips_today=len(sips_today),

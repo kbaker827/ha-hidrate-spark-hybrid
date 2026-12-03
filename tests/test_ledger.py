@@ -62,12 +62,12 @@ def test_cloud_merge_links_our_upload_and_adds_phone_sips():
             },
         ]
     )
-    assert added == 1
+    assert len(added) == 1
     assert led.sips[0].cloud_id == "c1" and led.sips[0].upload == UPLOAD_DONE
     assert led.sips[1].source == SOURCE_CLOUD
     assert led.total_for_day(T0.date(), UTC) == 350
     # merging again changes nothing
-    assert led.merge_cloud_sips([{"id": "c2", "time": T0, "amount_ml": 200}]) == 0
+    assert led.merge_cloud_sips([{"id": "c2", "time": T0, "amount_ml": 200}]) == []
     assert led.total_for_day(T0.date(), UTC) == 350
 
 

@@ -72,6 +72,28 @@ SENSORS: tuple[HidrateSensorDescription, ...] = (
         value=lambda d: d.last_sip.time if d.last_sip else None,
     ),
     HidrateSensorDescription(
+        key="water_yesterday",
+        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.MILLILITERS,
+        suggested_display_precision=0,
+        value=lambda d: d.yesterday_ml,
+    ),
+    HidrateSensorDescription(
+        key="average_7_days",
+        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.MILLILITERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value=lambda d: d.average_7d_ml,
+    ),
+    HidrateSensorDescription(
+        key="goal_streak",
+        native_unit_of_measurement="d",
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda d: d.streak,
+        attrs=lambda d: {"best": d.best_streak},
+    ),
+    HidrateSensorDescription(
         key="water_left",
         device_class=SensorDeviceClass.VOLUME_STORAGE,
         native_unit_of_measurement=UnitOfVolume.MILLILITERS,

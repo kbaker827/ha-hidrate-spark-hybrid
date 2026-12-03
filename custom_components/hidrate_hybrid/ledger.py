@@ -32,6 +32,8 @@ FALLBACK_ML = 0.5
 
 SOURCE_BOTTLE = "bottle"
 SOURCE_CLOUD = "cloud"
+SOURCE_MANUAL = "manual"  # logged in Home Assistant with the log_drink action
+DELETE_MARGIN = timedelta(minutes=1)
 
 UPLOAD_NONE = "none"  # not wanted / not applicable
 UPLOAD_PENDING = "pending"
@@ -126,14 +128,14 @@ class Ledger:
         self._trim()
         return True
 
-    def merge_cloud_sips(self, cloud: Iterable[dict[str, Any]]) -> int:
-        """Merge sips read from the cloud. Returns how many were new.
+    def merge_cloud_sips(self, cloud: Iterable[dict[str, Any]]) -> list[Sip]:
+        """Merge sips read from the cloud. Returns the new ones.
 
         Each item: ``{"id", "time" (aware datetime), "amount_ml", "client_id"}``.
         """
         by_cloud_id = {s.cloud_id for s in self.sips if s.cloud_id}
         by_client = {s.client_id: s for s in self.sips}
-        added = 0
+        added: list[Sip] = []
         for item in cloud:
             cid = item.get("id")
             if not cid or cid in by_cloud_id:
@@ -148,20 +150,44 @@ class Ledger:
                     own.upload_error = None
                 by_cloud_id.add(cid)
                 continue
-            self.sips.append(
-                Sip(
-                    client_id=client_id or f"cloud-{cid}",
-                    time=item["time"],
-                    amount_ml=float(item["amount_ml"]),
-                    source=SOURCE_CLOUD,
-                    cloud_id=cid,
-                )
+            sip = Sip(
+                client_id=client_id or f"cloud-{cid}",
+                time=item["time"],
+                amount_ml=float(item["amount_ml"]),
+                source=SOURCE_CLOUD,
+                cloud_id=cid,
             )
+            self.sips.append(sip)
             by_cloud_id.add(cid)
-            added += 1
+            added.append(sip)
         self.sips.sort(key=lambda s: s.time)
         self._trim()
         return added
+
+    def remove_deleted_in_cloud(
+        self, seen_ids: set[str], window_start: datetime
+    ) -> list[Sip]:
+        """Drop sips the cloud no longer has (deleted in the phone app).
+
+        Only sips inside the window the cloud was asked about are considered,
+        with a minute's margin at its edge, and never one still uploading.
+        """
+        gone = [
+            s
+            for s in self.sips
+            if s.cloud_id
+            and s.cloud_id not in seen_ids
+            and s.time >= window_start + DELETE_MARGIN
+            and s.upload not in (UPLOAD_PENDING, UPLOAD_ATTEMPTED)
+        ]
+        if gone:
+            self.sips = [s for s in self.sips if s not in gone]
+        return gone
+
+    def add_manual(self, sip: Sip) -> None:
+        self.sips.append(sip)
+        self.sips.sort(key=lambda s: s.time)
+        self._trim()
 
     def _trim(self) -> None:
         if len(self.sips) <= MAX_RECORDS:

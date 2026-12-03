@@ -13,12 +13,16 @@
       "pick_bottle": {
         "title": "Pick your bottle",
         "description": "Bottles seen by your Bluetooth adapters and ESPHome Bluetooth proxies. Close the HidrateSpark phone app first: the bottle accepts one connection at a time.",
-        "data": { "address": "Bottle" }
+        "data": {
+          "address": "Bottle"
+        }
       },
       "bottle_size": {
         "title": "Bottle size",
         "description": "How much does {name} hold, in mL? ({sizes})",
-        "data": { "bottle_ml": "Bottle size" }
+        "data": {
+          "bottle_ml": "Bottle size"
+        }
       },
       "add_cloud": {
         "title": "Also use the HidrateSpark cloud?",
@@ -31,16 +35,25 @@
       "cloud_hybrid": {
         "title": "HidrateSpark account",
         "description": "Uses the unofficial HidrateSpark cloud API. It can change without notice; Bluetooth keeps working if it does.",
-        "data": { "username": "Email", "password": "Password" }
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
       },
       "cloud_only": {
         "title": "HidrateSpark account",
         "description": "Uses the unofficial HidrateSpark cloud API. Sips appear after your phone app has synced them.",
-        "data": { "username": "Email", "password": "Password" }
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
       },
       "reauth_confirm": {
         "title": "Sign in to HidrateSpark again",
-        "data": { "username": "Email", "password": "Password" }
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -64,48 +77,188 @@
           "ble_interval": "Bluetooth sync every (minutes)",
           "cloud_interval": "Cloud sync every (minutes)",
           "push_totals": "Send today's total and goal to the bottle (keeps its glow reminders right)",
-          "upload_to_cloud": "Upload sips read over Bluetooth to the HidrateSpark cloud"
+          "upload_to_cloud": "Upload to the HidrateSpark cloud (sips read over Bluetooth, and drinks logged in Home Assistant)"
+        },
+        "description": "Changes apply after the integration reloads (it does this for you).",
+        "sections": {
+          "day": {
+            "name": "Your day",
+            "description": "Used for the Behind pace sensor and for reminder times.",
+            "data": {
+              "wake_time": "Wake time",
+              "bed_time": "Bedtime"
+            }
+          },
+          "glow_reminders": {
+            "name": "Glow reminders (bottle)",
+            "description": "The bottle glows at each reminder time if you're behind on your goal. Up to 12 per day, spread from wake time to bedtime.",
+            "data": {
+              "reminders": "Turn on glow reminders",
+              "reminder_interval": "Remind every",
+              "reminder_style": "Glow style",
+              "reminder_always": "Glow at every reminder, even when on pace",
+              "goal_glow": "Celebrate with a strobe when the goal is reached"
+            }
+          }
         }
       }
     }
   },
   "entity": {
     "sensor": {
-      "water_today": { "name": "Water today" },
-      "goal_progress": { "name": "Goal progress" },
-      "daily_goal": { "name": "Daily goal" },
-      "sips_today": { "name": "Sips today" },
-      "last_sip_amount": { "name": "Last sip" },
-      "last_sip_time": { "name": "Last sip time" },
-      "water_left": { "name": "Water left in bottle" },
-      "battery": { "name": "Battery" },
-      "bottle_last_sync": { "name": "Last bottle sync" },
-      "cloud_last_sync": { "name": "Last cloud sync" },
-      "cloud_total_today": { "name": "Cloud total today" },
-      "pending_uploads": { "name": "Sips waiting to upload" }
+      "water_today": {
+        "name": "Water today"
+      },
+      "goal_progress": {
+        "name": "Goal progress"
+      },
+      "daily_goal": {
+        "name": "Daily goal"
+      },
+      "sips_today": {
+        "name": "Sips today"
+      },
+      "last_sip_amount": {
+        "name": "Last sip"
+      },
+      "last_sip_time": {
+        "name": "Last sip time"
+      },
+      "water_left": {
+        "name": "Water left in bottle"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "bottle_last_sync": {
+        "name": "Last bottle sync"
+      },
+      "cloud_last_sync": {
+        "name": "Last cloud sync"
+      },
+      "cloud_total_today": {
+        "name": "Cloud total today"
+      },
+      "pending_uploads": {
+        "name": "Sips waiting to upload"
+      },
+      "water_yesterday": {
+        "name": "Water yesterday"
+      },
+      "average_7_days": {
+        "name": "7-day average"
+      },
+      "goal_streak": {
+        "name": "Goal streak",
+        "state_attributes": {
+          "best": {
+            "name": "Best streak"
+          }
+        }
+      }
     },
     "binary_sensor": {
-      "charging": { "name": "Charging" },
-      "needs_calibration": { "name": "Needs calibration" }
+      "charging": {
+        "name": "Charging"
+      },
+      "needs_calibration": {
+        "name": "Needs calibration"
+      },
+      "behind_pace": {
+        "name": "Behind pace",
+        "state_attributes": {
+          "expected_ml": {
+            "name": "Expected by now"
+          },
+          "behind_by_ml": {
+            "name": "Behind by"
+          }
+        }
+      }
     },
     "button": {
-      "sync_now": { "name": "Sync now" },
-      "find_bottle": { "name": "Find bottle" },
-      "calibrate_empty": { "name": "Calibrate empty" },
-      "calibrate_full": { "name": "Calibrate full" },
-      "retry_failed_uploads": { "name": "Retry failed uploads" }
+      "sync_now": {
+        "name": "Sync now"
+      },
+      "find_bottle": {
+        "name": "Find bottle"
+      },
+      "calibrate_empty": {
+        "name": "Calibrate empty"
+      },
+      "calibrate_full": {
+        "name": "Calibrate full"
+      },
+      "retry_failed_uploads": {
+        "name": "Retry failed uploads"
+      }
     },
     "number": {
-      "goal": { "name": "Local daily goal" }
+      "goal": {
+        "name": "Local daily goal"
+      }
     },
     "select": {
       "glow_colour": {
         "name": "Glow colour",
         "state": {
-          "rainbow": "Rainbow", "blue": "Blue", "red": "Red", "gold": "Gold",
-          "lime": "Lime", "aqua": "Aqua", "purple": "Purple", "white": "White"
+          "rainbow": "Rainbow",
+          "blue": "Blue",
+          "red": "Red",
+          "gold": "Gold",
+          "lime": "Lime",
+          "aqua": "Aqua",
+          "purple": "Purple",
+          "white": "White"
         }
       }
+    },
+    "switch": {
+      "sip_glow": {
+        "name": "Glow on every sip"
+      }
+    }
+  },
+  "selector": {
+    "glow_style": {
+      "options": {
+        "bright": "Bright",
+        "medium": "Medium",
+        "dim": "Dim",
+        "pulse": "Short pulse",
+        "pulse_white": "Short white pulse",
+        "pulse_effect": "Pulse effect",
+        "spin": "Spin",
+        "flash": "Flash"
+      }
+    }
+  },
+  "services": {
+    "log_drink": {
+      "name": "Log a drink",
+      "description": "Add a drink that didn't come from the bottle, like a glass of water. Uploaded to the HidrateSpark cloud if uploads are on.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bottle or account",
+          "description": "Needed only if you have more than one set up."
+        },
+        "amount_ml": {
+          "name": "Amount",
+          "description": "How much you drank, in mL."
+        },
+        "time": {
+          "name": "Time",
+          "description": "When you drank it. Defaults to now."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_entry": {
+      "message": "No HidrateSpark bottle or account is set up and loaded."
+    },
+    "pick_entry": {
+      "message": "You have more than one HidrateSpark entry: choose which one with config_entry_id."
     }
   }
 }

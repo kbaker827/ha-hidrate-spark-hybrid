@@ -37,3 +37,25 @@ MAX_UPLOAD_ATTEMPTS: Final = 10
 MAX_RAW_FRAMES: Final = 300
 
 STORAGE_VERSION: Final = 1
+
+# Glow reminders and pacing (options)
+CONF_REMINDERS: Final = "reminders"
+CONF_WAKE_TIME: Final = "wake_time"
+CONF_BED_TIME: Final = "bed_time"
+CONF_REMINDER_INTERVAL: Final = "reminder_interval"
+CONF_REMINDER_STYLE: Final = "reminder_style"
+CONF_REMINDER_ALWAYS: Final = "reminder_always"
+CONF_GOAL_GLOW: Final = "goal_glow"
+
+DEFAULT_WAKE_TIME: Final = "07:00:00"
+DEFAULT_BED_TIME: Final = "22:00:00"
+DEFAULT_REMINDER_INTERVAL: Final = 60  # minutes
+DEFAULT_REMINDER_STYLE: Final = "bright"
+PACE_MARGIN: Final = 0.05  # "behind" means more than 5% of the goal behind
+
+# Events and actions
+EVENT_SIP: Final = "hidrate_hybrid_sip"
+SERVICE_LOG_DRINK: Final = "log_drink"
+ATTR_AMOUNT: Final = "amount_ml"
+ATTR_TIME: Final = "time"
+ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"

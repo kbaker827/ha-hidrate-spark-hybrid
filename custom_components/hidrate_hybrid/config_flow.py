@@ -19,33 +19,49 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
+    TimeSelector,
 )
 
 from . import protocol as p
 from .cloud import CloudAuthError, CloudError, HidrateCloud
 from .const import (
     CONF_ADDRESS,
+    CONF_BED_TIME,
     CONF_BLE_INTERVAL,
     CONF_BOTTLE_ML,
     CONF_CLOUD_INTERVAL,
+    CONF_GOAL_GLOW,
     CONF_INSTALLATION_ID,
     CONF_LOCAL_NAME,
     CONF_MODE,
     CONF_PUSH_TOTALS,
+    CONF_REMINDER_ALWAYS,
+    CONF_REMINDER_INTERVAL,
+    CONF_REMINDER_STYLE,
+    CONF_REMINDERS,
     CONF_SESSION_TOKEN,
     CONF_UPLOAD,
     CONF_USER_ID,
+    CONF_WAKE_TIME,
+    DEFAULT_BED_TIME,
     DEFAULT_BLE_INTERVAL,
     DEFAULT_BOTTLE_ML,
     DEFAULT_CLOUD_INTERVAL,
+    DEFAULT_REMINDER_INTERVAL,
+    DEFAULT_REMINDER_STYLE,
+    DEFAULT_WAKE_TIME,
     DOMAIN,
     MAX_INTERVAL,
     MIN_INTERVAL,
@@ -299,7 +315,7 @@ class HidrateConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HidrateOptionsFlow(OptionsFlow):
-    """Bottle size, how often to sync, and what to write."""
+    """Bottle size, sync timing, your day, and glow reminders."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -308,39 +324,43 @@ class HidrateOptionsFlow(OptionsFlow):
         has_bottle = mode in (MODE_BLUETOOTH, MODE_HYBRID)
         has_cloud = mode in (MODE_CLOUD, MODE_HYBRID)
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            # Sections nest their fields; options are stored flat.
+            flat: dict[str, Any] = {}
+            for key, value in user_input.items():
+                if isinstance(value, dict):
+                    flat.update(value)
+                else:
+                    flat[key] = value
+            return self.async_create_entry(data=flat)
 
         o = self.config_entry.options
-        interval = NumberSelector(
-            NumberSelectorConfig(
-                min=MIN_INTERVAL,
-                max=MAX_INTERVAL,
-                step=1,
-                unit_of_measurement="min",
-                mode=NumberSelectorMode.BOX,
+
+        def number(
+            minimum: int, maximum: int, unit: str, step: int = 1
+        ) -> NumberSelector:
+            return NumberSelector(
+                NumberSelectorConfig(
+                    min=minimum,
+                    max=maximum,
+                    step=step,
+                    unit_of_measurement=unit,
+                    mode=NumberSelectorMode.BOX,
+                )
             )
-        )
+
         fields: dict[Any, Any] = {}
         if has_bottle:
             fields[
                 vol.Required(
                     CONF_BOTTLE_ML, default=o.get(CONF_BOTTLE_ML, DEFAULT_BOTTLE_ML)
                 )
-            ] = NumberSelector(
-                NumberSelectorConfig(
-                    min=200,
-                    max=2000,
-                    step=1,
-                    unit_of_measurement="mL",
-                    mode=NumberSelectorMode.BOX,
-                )
-            )
+            ] = number(200, 2000, "mL")
             fields[
                 vol.Required(
                     CONF_BLE_INTERVAL,
                     default=o.get(CONF_BLE_INTERVAL, DEFAULT_BLE_INTERVAL),
                 )
-            ] = interval
+            ] = number(MIN_INTERVAL, MAX_INTERVAL, "min")
             fields[
                 vol.Required(CONF_PUSH_TOTALS, default=o.get(CONF_PUSH_TOTALS, True))
             ] = bool
@@ -350,7 +370,55 @@ class HidrateOptionsFlow(OptionsFlow):
                     CONF_CLOUD_INTERVAL,
                     default=o.get(CONF_CLOUD_INTERVAL, DEFAULT_CLOUD_INTERVAL),
                 )
-            ] = interval
-        if has_bottle and has_cloud:
+            ] = number(MIN_INTERVAL, MAX_INTERVAL, "min")
             fields[vol.Required(CONF_UPLOAD, default=o.get(CONF_UPLOAD, True))] = bool
+
+        # Your day: used for "Behind pace", and for reminder times.
+        fields[vol.Required("day")] = section(
+            vol.Schema(
+                {
+                    vol.Required(
+                        CONF_WAKE_TIME, default=o.get(CONF_WAKE_TIME, DEFAULT_WAKE_TIME)
+                    ): TimeSelector(),
+                    vol.Required(
+                        CONF_BED_TIME, default=o.get(CONF_BED_TIME, DEFAULT_BED_TIME)
+                    ): TimeSelector(),
+                }
+            ),
+            {"collapsed": False},
+        )
+        if has_bottle:
+            fields[vol.Required("glow_reminders")] = section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_REMINDERS, default=o.get(CONF_REMINDERS, False)
+                        ): bool,
+                        vol.Required(
+                            CONF_REMINDER_INTERVAL,
+                            default=o.get(
+                                CONF_REMINDER_INTERVAL, DEFAULT_REMINDER_INTERVAL
+                            ),
+                        ): number(30, 240, "min", 15),
+                        vol.Required(
+                            CONF_REMINDER_STYLE,
+                            default=o.get(CONF_REMINDER_STYLE, DEFAULT_REMINDER_STYLE),
+                        ): SelectSelector(
+                            SelectSelectorConfig(
+                                options=list(p.GLOW_STYLES),
+                                translation_key="glow_style",
+                                mode=SelectSelectorMode.DROPDOWN,
+                            )
+                        ),
+                        vol.Required(
+                            CONF_REMINDER_ALWAYS,
+                            default=o.get(CONF_REMINDER_ALWAYS, False),
+                        ): bool,
+                        vol.Required(
+                            CONF_GOAL_GLOW, default=o.get(CONF_GOAL_GLOW, True)
+                        ): bool,
+                    }
+                ),
+                {"collapsed": not o.get(CONF_REMINDERS, False)},
+            )
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

@@ -437,3 +437,127 @@ def choose_sip_characteristic(available: set[str]) -> str | None:
     if SIPS in available:
         return SIPS
     return None
+
+
+# --- Glow reminders --------------------------------------------------------
+#
+# The bottle holds twelve reminder rows and has no clock of its own: it is told
+# the time of day, and glows at a row's time if today's total is behind that
+# row's share of the goal. Row layout (8 bytes)::
+#
+#     0   u8   slot, 0-11
+#     1   u8   glow style (modern firmware) / 1 if the time already passed today (older)
+#     2   u8   pace, low byte  } share of the bottle you should have drunk by then,
+#     3   u8   pace, high byte } as a percentage; ff ff = glow regardless
+#     4   u32  seconds since midnight, little-endian (0 with zero pace = blank row)
+
+SCHEDULE_SLOTS = 12
+SECONDS_IN_DAY = 86400
+GOAL_GLOW_ON = bytes([0x93, 0x3D])  # strobe when the goal is reached
+GOAL_GLOW_OFF = bytes([0x92])
+
+
+@dataclass(frozen=True)
+class ReminderPlan:
+    """What the reminders need. The bottle keeps only the rows; this lives on our side."""
+
+    goal_ml: float
+    wake_s: int
+    bed_s: int
+    interval_min: int = 60
+    style: str = "bright"
+    always: bool = False  # glow at every reminder, even when on pace
+    goal_glow: bool = True
+
+    @property
+    def count(self) -> int:
+        interval = self.interval_min * 60
+        if interval <= 0:
+            return 0
+        span = (self.bed_s - self.wake_s) % SECONDS_IN_DAY
+        return min(SCHEDULE_SLOTS, span // interval)
+
+    def times(self) -> list[int]:
+        interval = self.interval_min * 60
+        return [
+            (self.wake_s + (n + 1) * interval) % SECONDS_IN_DAY
+            for n in range(self.count)
+        ]
+
+
+def schedule_is_modern(fw: Firmware) -> bool:
+    return fw.family in (Family.NORDIC, Family.TELINK) or (fw.minor or 0) > 7
+
+
+def schedule_rows(
+    plan: ReminderPlan | None, fw: Firmware, bottle_ml: float, now_s: int
+) -> list[bytes]:
+    """All twelve rows. ``plan=None`` gives twelve blank rows (reminders off)."""
+    modern = schedule_is_modern(fw)
+    modulus = 255 if modern else 256  # as the official app encodes it
+    times = plan.times() if plan else []
+    rows = []
+    for slot in range(SCHEDULE_SLOTS):
+        if slot >= len(times) or plan is None:
+            rows.append(bytes([slot]) + bytes(7))
+            continue
+        second = times[slot]
+        percent = plan.goal_ml * (slot + 1) / (len(times) + 1) / bottle_ml * 100
+        low = int(percent % modulus) & 0xFF
+        high = int((percent / 256) % modulus) & 0xFF
+        if plan.always:
+            low = high = 0xFF
+        if second == 0:
+            low = high = 0
+        second_field = (
+            GLOW_STYLES[plan.style] if modern else (1 if now_s > second else 0)
+        )
+        rows.append(bytes([slot, second_field, low, high]) + struct.pack("<I", second))
+    return rows
+
+
+def cmd_sip_glow(on: bool) -> bytes:
+    return bytes([SIP_GLOW_ON if on else SIP_GLOW_OFF])
+
+
+def settings_writes(
+    *,
+    fw: Firmware,
+    bottle_ml: float,
+    today_ml: float,
+    goal_ml: float,
+    now_s: int,
+    plan: ReminderPlan | None,
+    write_rows: bool,
+    sip_glow: bool | None,
+) -> list[tuple[str, bytes]]:
+    """Every write for one sync, in the order the bottle expects.
+
+    1. today's total, 2. goal glow, 3. goal, 4. clock (skipped once the goal is
+    met and the goal glow is on, so the bottle is left to its own strobe),
+    5. the twelve rows (only when they changed, or ``plan`` is None to wipe),
+    6. sip glow.
+    """
+    writes: list[tuple[str, bytes]] = [(COMMANDS, cmd_today_total(today_ml, fw))]
+    if plan is not None or write_rows:
+        goal_glow = plan.goal_glow if plan else False
+        writes.append((SCHEDULE, GOAL_GLOW_ON if goal_glow else GOAL_GLOW_OFF))
+    writes.append((COMMANDS, cmd_goal(goal_ml, bottle_ml)))
+    if plan is not None and not (plan.goal_glow and today_ml >= goal_ml):
+        writes.append((SCHEDULE, cmd_clock(now_s)))
+    if write_rows:
+        writes.extend(
+            (SCHEDULE, row) for row in schedule_rows(plan, fw, bottle_ml, now_s)
+        )
+    if sip_glow is not None:
+        writes.append((COMMANDS, cmd_sip_glow(sip_glow)))
+    return writes
+
+
+def expected_by_now(goal_ml: float, wake_s: int, bed_s: int, now_s: int) -> float:
+    """How much should have been drunk by ``now_s`` if drinking evenly from wake to bed."""
+    span = (bed_s - wake_s) % SECONDS_IN_DAY or SECONDS_IN_DAY
+    into = (now_s - wake_s) % SECONDS_IN_DAY
+    if into > span:  # asleep: before wake (expect 0) or after bed (expect it all)
+        return goal_ml if now_s >= bed_s and bed_s > wake_s else 0.0
+    return goal_ml * into / span

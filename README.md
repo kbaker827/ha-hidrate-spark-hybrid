@@ -30,22 +30,83 @@ Tip: close the HidrateSpark phone app (or turn off its Bluetooth) during setup. 
 
 | Entity | Bluetooth | Cloud | Notes |
 |---|:-:|:-:|---|
-| Water today | ✅ | ✅ | mL, resets at local midnight |
+| Water today | ✅ | ✅ | mL, resets at local midnight. HA keeps long-term history of it for charts. |
+| Water yesterday, 7-day average | ✅ | ✅ | |
 | Goal progress / Daily goal | ✅ | ✅ | Goal comes from the cloud when it can be read, otherwise from **Local daily goal** |
+| Goal streak | ✅ | ✅ | Days in a row you hit your goal (best streak as an attribute) |
+| Behind pace | ✅ | ✅ | On when you're behind an even pace from wake time to bedtime |
 | Sips today, Last sip, Last sip time | ✅ | ✅ | |
 | Water left in bottle | ✅ | | From the live weight sensor or the last sip |
 | Battery, Charging, Needs calibration | ✅ | | |
 | Sync now | ✅ | ✅ | |
 | Find bottle, Glow colour | ✅ | | Some bottles won't glow until a colour is set |
+| Glow on every sip | ✅ | | Switch |
 | Calibrate empty / full | ✅ | | Disabled by default. Press with the bottle empty, then full. |
-| Sips waiting to upload | hybrid | | |
+| Sips waiting to upload, Retry failed uploads | | ✅ | When uploads are on |
+
+### Glow reminders
+
+Options → **Glow reminders**. The bottle glows at each reminder time if you're behind
+on your goal (up to 12 a day, from wake time to bedtime), and can strobe when you hit
+the goal. Reminder times live on the bottle, so they work even when Home Assistant
+can't reach it. Turning reminders off clears them from the bottle.
+
+### Log a drink
+
+Action **HidrateSpark Hybrid: Log a drink** (`hidrate_hybrid.log_drink`) adds a drink
+that didn't come from the bottle. It's uploaded to your HidrateSpark account if uploads are on.
+
+```yaml
+action: hidrate_hybrid.log_drink
+data:
+  amount_ml: 250
+```
+
+### Automations
+
+Every new drink fires a `hidrate_hybrid_sip` event (and shows in the logbook) with
+`amount_ml`, `time`, `source` (`bottle`, `cloud` or `manual`), `today_ml` and `device_id`.
+
+```yaml
+# Nudge me at 3pm if I'm behind
+triggers:
+  - trigger: time
+    at: "15:00:00"
+conditions:
+  - condition: state
+    entity_id: binary_sensor.hidratespark_h2o1a2b3_behind_pace
+    state: "on"
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      message: >
+        You're {{ state_attr('binary_sensor.hidratespark_h2o1a2b3_behind_pace', 'behind_by_ml') | int }} mL behind. Drink up!
+```
+
+```yaml
+# Celebrate each sip
+triggers:
+  - trigger: event
+    event_type: hidrate_hybrid_sip
+actions:
+  - action: light.turn_on
+    target: { entity_id: light.desk }
+    data: { color_name: aqua, flash: short }
+```
+
+### Staying in step with the phone app
+
+* Sips you delete in the HidrateSpark app disappear here too (for the last two days).
+* Turning uploads on later also uploads the last 30 days of sips read here.
 
 ## Options
 
 * **Bottle size** – used to turn the bottle's sensor readings into mL. 621 mL = 21 oz PRO/Steel, 946 mL = 32 oz.
 * **Bluetooth / cloud sync interval** – default 15 minutes. The bottle is also synced soon after it comes back into range.
-* **Send today's total and goal to the bottle** – keeps the bottle's own glow reminders right.
-* **Upload sips to the cloud** (hybrid only).
+* **Send today's total and goal to the bottle** – keeps the bottle's own progress glow right.
+* **Upload to the cloud** – sips read over Bluetooth and drinks you log in Home Assistant.
+* **Your day** – wake time and bedtime, for *Behind pace* and reminder times.
+* **Glow reminders** – see above.
 
 ## Supported bottles
 

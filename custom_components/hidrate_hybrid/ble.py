@@ -238,13 +238,15 @@ class BottleSession:
         if check is not None and check[-4:] != data[-4:]:
             raise BottleError("The bottle did not keep the colour")
 
-    async def push_totals(
-        self, today_ml: float, goal_ml: float, bottle_ml: float
-    ) -> None:
-        """Tell the bottle today's total and goal, so its own progress glow is right."""
+    async def write_many(self, writes: list[tuple[str, bytes]]) -> int:
+        """Send several writes in order, skipping characteristics this bottle lacks."""
         assert self.info is not None
-        await self.write(p.COMMANDS, p.cmd_today_total(today_ml, self.info.firmware))
-        await self.write(p.COMMANDS, p.cmd_goal(goal_ml, bottle_ml))
+        sent = 0
+        for target, data in writes:
+            if target in self.info.characteristics:
+                await self.write(target, data)
+                sent += 1
+        return sent
 
 
 async def connect(

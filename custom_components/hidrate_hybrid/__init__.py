@@ -2,10 +2,29 @@
 
 from __future__ import annotations
 
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
+from .const import (
+    ATTR_AMOUNT,
+    ATTR_CONFIG_ENTRY_ID,
+    ATTR_TIME,
+    DOMAIN,
+    SERVICE_LOG_DRINK,
+)
 from .coordinator import HidrateConfigEntry, HidrateCoordinator
+from .entity import device_info
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -13,12 +32,70 @@ PLATFORMS: list[Platform] = [
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
+    Platform.SWITCH,
 ]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+LOG_DRINK_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Required(ATTR_AMOUNT): vol.All(
+            vol.Coerce(float), vol.Range(min=1, max=3000)
+        ),
+        vol.Optional(ATTR_TIME): cv.datetime,
+    }
+)
+
+
+def _pick_entry(hass: HomeAssistant, entry_id: str | None) -> HidrateCoordinator:
+    entries = [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.state is ConfigEntryState.LOADED
+    ]
+    if entry_id:
+        entries = [e for e in entries if e.entry_id == entry_id]
+    if not entries:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="no_entry"
+        )
+    if len(entries) > 1:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="pick_entry"
+        )
+    return entries[0].runtime_data
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async def log_drink(call: ServiceCall) -> ServiceResponse:
+        coordinator = _pick_entry(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+        sip = await coordinator.async_log_drink(
+            call.data[ATTR_AMOUNT], call.data.get(ATTR_TIME)
+        )
+        return {
+            "amount_ml": sip.amount_ml,
+            "time": sip.time.isoformat(),
+            "today_ml": coordinator.data.today_ml,
+        }
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LOG_DRINK,
+        log_drink,
+        schema=LOG_DRINK_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HidrateConfigEntry) -> bool:
     coordinator = HidrateCoordinator(hass, entry)
     await coordinator.async_load()
+    # Register the device first, so events from the first sync carry its id.
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, **device_info(coordinator)
+    )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     entry.async_on_unload(coordinator.async_start_advert_listener())
