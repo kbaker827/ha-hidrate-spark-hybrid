@@ -73,7 +73,7 @@ integration does about it. Thanks to tech2urdoor, Loryan Strant, bditter and Hun
 ## Development
 
 ```bash
-pip install -r requirements_test.txt aiousbwatcher pyserial
+pip install -r requirements_test.txt
 pytest
 ```
 

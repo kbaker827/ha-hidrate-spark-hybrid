@@ -1,1 +1,5 @@
 pytest-homeassistant-custom-component
+# needed by Home Assistant's bluetooth/usb components in tests
+aiousbwatcher
+pyserial
+ruff
