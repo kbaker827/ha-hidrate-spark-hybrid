@@ -9,12 +9,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from bleak.exc import BleakError
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -107,7 +110,9 @@ class HidrateData:
 
 
 def normalise_name(name: str | None) -> str:
-    return (name or "").split("\x00", 1)[0].strip().lower()
+    """Strip padding. Case is kept on purpose: some bottles also advertise a
+    second identity whose name is in capitals, at another address."""
+    return (name or "").split("\x00", 1)[0].strip()
 
 
 class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
@@ -118,6 +123,7 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
     def __init__(self, hass: HomeAssistant, entry: HidrateConfigEntry) -> None:
         self.mode: str = entry.data[CONF_MODE]
         opts = entry.options
+        self.options_snapshot: dict[str, Any] = dict(opts)
         self.ble_interval = timedelta(
             minutes=opts.get(CONF_BLE_INTERVAL, DEFAULT_BLE_INTERVAL)
         )
@@ -228,6 +234,36 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
                 else None,
             }
         )
+
+    @callback
+    def async_start_midnight_listener(self) -> Callable[[], None]:
+        """Roll "today" over at local midnight instead of at the next sync."""
+
+        @callback
+        def _midnight(_now: datetime) -> None:
+            self.async_set_updated_data(self._build())
+
+        return async_track_time_change(self.hass, _midnight, hour=0, minute=0, second=5)
+
+    @callback
+    def _update_device(self) -> None:
+        """Show firmware/serial on the device page once the bottle has been read."""
+        registry = dr.async_get(self.hass)
+        entry = self.config_entry
+        device = registry.async_get_device(
+            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)}
+        )
+        if device is None:
+            return
+        meta = self.bottle_meta
+        changes = {
+            "sw_version": meta.get("firmware"),
+            "serial_number": meta.get("serial"),
+            "model": meta.get("model"),
+        }
+        changes = {k: v for k, v in changes.items() if v and getattr(device, k) != v}
+        if changes:
+            registry.async_update_device(device.id, **changes)
 
     # -- Bluetooth presence -------------------------------------------------
 
@@ -457,12 +493,13 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self._ble_last_attempt = dt_util.utcnow()
         try:
             await self._async_with_bottle(self._sync_session)
-        except BottleError as err:
+        except (BottleError, BleakError, TimeoutError, OSError) as err:
             self.bottle_error = str(err)
             _LOGGER.debug("HidrateSpark bottle sync: %s", err)
             return
         self.bottle_error = None
         self._ble_last_ok = dt_util.utcnow()
+        self._update_device()
         await self._async_save()
 
     async def _sync_session(self, session: BottleSession) -> None:
@@ -511,7 +548,7 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
             raise HomeAssistantError("This entry has no bottle")
         try:
             return await self._async_with_bottle(work)
-        except BottleError as err:
+        except (BottleError, BleakError, TimeoutError, OSError) as err:
             raise HomeAssistantError(str(err)) from err
 
     async def async_set_goal(self, goal_ml: float) -> None:

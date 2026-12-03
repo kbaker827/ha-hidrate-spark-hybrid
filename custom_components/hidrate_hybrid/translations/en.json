@@ -51,7 +51,8 @@
     "abort": {
       "already_configured": "This bottle or account is already set up.",
       "no_bottles_found": "No HidrateSpark bottles in range. Close the phone app, take a sip to wake the bottle, and check a Bluetooth adapter or ESPHome proxy is near it.",
-      "reauth_successful": "Signed in again."
+      "reauth_successful": "Signed in again.",
+      "not_supported": "This isn't a HidrateSpark bottle's main Bluetooth identity."
     }
   },
   "options": {
@@ -91,7 +92,8 @@
       "sync_now": { "name": "Sync now" },
       "find_bottle": { "name": "Find bottle" },
       "calibrate_empty": { "name": "Calibrate empty" },
-      "calibrate_full": { "name": "Calibrate full" }
+      "calibrate_full": { "name": "Calibrate full" },
+      "retry_failed_uploads": { "name": "Retry failed uploads" }
     },
     "number": {
       "goal": { "name": "Local daily goal" }

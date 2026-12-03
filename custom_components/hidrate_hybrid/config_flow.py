@@ -158,9 +158,12 @@ class HidrateConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(discovery_info.address)
         self._abort_if_unique_id_configured()
         # A bottle can change address; match configured bottles by name too.
-        name = _clean_name(discovery_info.name).lower()
+        name = _clean_name(discovery_info.name)
+        if name and not p.LOCAL_NAME_RE.match(name):
+            # e.g. the "H2O…" second identity some bottles advertise
+            return self.async_abort(reason="not_supported")
         for entry in self._async_current_entries(include_ignore=False):
-            if name and (entry.data.get(CONF_LOCAL_NAME) or "").lower() == name:
+            if name and entry.data.get(CONF_LOCAL_NAME) == name:
                 return self.async_abort(reason="already_configured")
         self._discovery = discovery_info
         self.context["title_placeholders"] = {

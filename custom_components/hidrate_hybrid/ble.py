@@ -144,7 +144,10 @@ class BottleSession:
         def _notify(_: object, data: bytearray) -> None:
             queue.put_nowait((bytes(data), datetime.now(UTC)))
 
-        await self._client.start_notify(char, _notify)
+        try:
+            await self._client.start_notify(char, _notify)
+        except (TimeoutError, BleakError, OSError) as err:
+            raise BottleError(f"Could not subscribe to sips: {err}") from err
         records: list[ReceivedFrame] = []
         repeats: dict[tuple[int, int, int, int], int] = {}
         history = bytes([fw.history_byte])
@@ -171,10 +174,12 @@ class BottleSession:
                 )
 
                 if not frame.has_record:
-                    if frame.remaining > 0:
+                    if frame.remaining > 0 and rerequests < MAX_REREQUESTS:
+                        rerequests += 1
                         await self.write(char, history)
                         continue
                     break
+                rerequests = 0
 
                 if (key := frame.identity) is not None:
                     repeats[key] = repeats.get(key, 0) + 1

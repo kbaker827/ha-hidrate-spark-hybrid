@@ -222,13 +222,20 @@ class HidrateCloud:
             ) from None
 
         code = result.get("code") if isinstance(result, dict) else None
-        if status in (401, 403) or code == _INVALID_SESSION:
-            if login or not retry_auth:
-                raise CloudAuthError("HidrateSpark rejected the login")
-            await self._login()
-            return await self._request(method, path, body, retry_auth=False)
-        if login and code == _OBJECT_NOT_FOUND:
-            raise CloudAuthError("Invalid username or password")
+        if login:
+            # Parse answers a wrong password with HTTP 404 / code 101.
+            if code == _OBJECT_NOT_FOUND or status == 401:
+                raise CloudAuthError("Invalid username or password")
+        elif status in (401, 403) or code == _INVALID_SESSION:
+            if retry_auth:
+                # Probably an expired session: log in again and retry once.
+                await self._login()
+                return await self._request(method, path, body, retry_auth=False)
+            # Refused even with a fresh session: a permission problem, not
+            # the password. Don't send the user to re-enter credentials.
+            raise CloudError(
+                f"HidrateSpark refused the request (HTTP {status}, code {code})"
+            )
         if status >= 400 or result is None:
             # Never include the response body: it can echo credentials.
             raise CloudError(f"HidrateSpark cloud error (HTTP {status}, code {code})")

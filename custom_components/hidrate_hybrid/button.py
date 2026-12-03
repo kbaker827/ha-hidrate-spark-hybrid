@@ -18,6 +18,7 @@ from .entity import HidrateEntity
 class HidrateButtonDescription(ButtonEntityDescription):
     press: Callable[[HidrateCoordinator], Awaitable[object]]
     needs_bottle: bool = False
+    needs_upload: bool = False
 
 
 BUTTONS: tuple[HidrateButtonDescription, ...] = (
@@ -41,6 +42,12 @@ BUTTONS: tuple[HidrateButtonDescription, ...] = (
         press=lambda c: c.async_bottle_command(lambda s: s.calibrate("full")),
         needs_bottle=True,
     ),
+    HidrateButtonDescription(
+        key="retry_failed_uploads",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        press=lambda c: c.async_retry_failed_uploads(),
+        needs_upload=True,
+    ),
 )
 
 
@@ -51,7 +58,10 @@ async def async_setup_entry(
 ) -> None:
     c = entry.runtime_data
     async_add_entities(
-        HidrateButton(c, d) for d in BUTTONS if c.has_bottle or not d.needs_bottle
+        HidrateButton(c, d)
+        for d in BUTTONS
+        if (c.has_bottle or not d.needs_bottle)
+        and (c.upload_enabled or not d.needs_upload)
     )
 
 
