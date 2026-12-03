@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -15,6 +16,7 @@ from homeassistant.components.sensor import (
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import HidrateConfigEntry, HidrateCoordinator, HidrateData
 from .entity import HidrateEntity
@@ -27,6 +29,7 @@ class HidrateSensorDescription(SensorEntityDescription):
     needs_bottle: bool = False
     needs_cloud: bool = False
     needs_upload: bool = False
+    daily: bool = False  # counts from local midnight (state class TOTAL)
 
 
 SENSORS: tuple[HidrateSensorDescription, ...] = (
@@ -34,9 +37,12 @@ SENSORS: tuple[HidrateSensorDescription, ...] = (
         key="water_today",
         device_class=SensorDeviceClass.VOLUME,
         native_unit_of_measurement=UnitOfVolume.MILLILITERS,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        # Not TOTAL_INCREASING: a sip deleted in the app lowers today's total,
+        # which statistics would otherwise read as a reset and count twice.
+        state_class=SensorStateClass.TOTAL,
         suggested_display_precision=0,
         value=lambda d: d.today_ml,
+        daily=True,
     ),
     HidrateSensorDescription(
         key="goal_progress",
@@ -54,9 +60,17 @@ SENSORS: tuple[HidrateSensorDescription, ...] = (
         attrs=lambda d: {"source": d.goal_source},
     ),
     HidrateSensorDescription(
+        key="left_today",
+        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.MILLILITERS,
+        suggested_display_precision=0,
+        value=lambda d: round(max(0.0, d.goal_ml - d.today_ml), 1),
+    ),
+    HidrateSensorDescription(
         key="sips_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         value=lambda d: d.sips_today,
+        daily=True,
     ),
     HidrateSensorDescription(
         key="last_sip_amount",
@@ -174,6 +188,12 @@ class HidrateSensor(HidrateEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.value(self.coordinator.data)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        if not self.entity_description.daily:
+            return None
+        return dt_util.start_of_local_day()
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

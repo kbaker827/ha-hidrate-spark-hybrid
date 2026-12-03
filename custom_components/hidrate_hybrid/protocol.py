@@ -495,7 +495,9 @@ def schedule_rows(
     """All twelve rows. ``plan=None`` gives twelve blank rows (reminders off)."""
     modern = schedule_is_modern(fw)
     modulus = 255 if modern else 256  # as the official app encodes it
-    times = plan.times() if plan else []
+    # A reminder past midnight would compare against a total that has just
+    # started again, and glow at someone about to go to bed: leave it out.
+    times = [t for t in plan.times() if t >= plan.wake_s] if plan else []
     rows = []
     for slot in range(SCHEDULE_SLOTS):
         if slot >= len(times) or plan is None:
@@ -555,9 +557,15 @@ def settings_writes(
 
 
 def expected_by_now(goal_ml: float, wake_s: int, bed_s: int, now_s: int) -> float:
-    """How much should have been drunk by ``now_s`` if drinking evenly from wake to bed."""
-    span = (bed_s - wake_s) % SECONDS_IN_DAY or SECONDS_IN_DAY
-    into = (now_s - wake_s) % SECONDS_IN_DAY
-    if into > span:  # asleep: before wake (expect 0) or after bed (expect it all)
-        return goal_ml if now_s >= bed_s and bed_s > wake_s else 0.0
-    return goal_ml * into / span
+    """How much should have been drunk by ``now_s`` if drinking evenly from wake to bed.
+
+    Today's total starts again at midnight. So for someone who goes to bed after
+    midnight, the day's drinking runs from waking up to midnight, and nothing is
+    expected in the small hours: those belong to a total that has just started.
+    """
+    if now_s < wake_s:
+        return 0.0
+    end = bed_s if bed_s > wake_s else SECONDS_IN_DAY
+    if now_s >= end:
+        return goal_ml
+    return goal_ml * (now_s - wake_s) / (end - wake_s)
