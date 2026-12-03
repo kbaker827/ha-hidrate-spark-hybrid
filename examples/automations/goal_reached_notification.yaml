@@ -1,0 +1,23 @@
+# Tell me when I hit today's water goal.
+#
+# Goal progress resets at midnight, so this fires at most once a day: when the
+# total first goes over 100%.
+#
+# Change before use:
+#   - sensor.hidratespark_h2o1a2b3_goal_progress: your Goal progress sensor
+#   - sensor.hidratespark_h2o1a2b3_water_today:   your Water today sensor
+#   - notify.mobile_app_my_phone:                 your phone's notify action
+alias: "HidrateSpark: goal reached"
+description: "Send a notification the first time today's water goal is reached."
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.hidratespark_h2o1a2b3_goal_progress
+    above: 99.9
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: "Water goal reached 💧"
+      message: >
+        You've had {{ states('sensor.hidratespark_h2o1a2b3_water_today') | int }} mL today.
+        Nice work!

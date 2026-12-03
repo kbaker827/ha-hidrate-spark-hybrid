@@ -1,0 +1,23 @@
+# Log a glass of water by tapping your phone on an NFC tag.
+#
+# Handy for drinks that don't come from the bottle. Put a tag on the kitchen tap
+# or by the coffee machine, and scan it with the Home Assistant app. The drink is
+# added to today's total, and uploaded to your HidrateSpark account if uploads
+# are on.
+#
+# Change before use:
+#   - tag_id: your tag's ID (Settings > Tags, or scan it to add it)
+#   - amount_ml: the size of your glass
+#   - config_entry_id: only needed if you have more than one HidrateSpark entry.
+#     Pick it in the visual editor, or delete the line.
+alias: "HidrateSpark: log a glass with an NFC tag"
+description: "Scan an NFC tag to log a 250 mL glass of water."
+mode: queued
+triggers:
+  - trigger: tag
+    tag_id: kitchen-water-glass
+actions:
+  - action: hidrate_hybrid.log_drink
+    data:
+      amount_ml: 250
+      # config_entry_id: 0123456789abcdef0123456789abcdef
