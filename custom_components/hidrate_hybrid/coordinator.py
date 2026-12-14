@@ -67,6 +67,7 @@ from .const import (
     DEFAULT_BOTTLE_ML,
     DEFAULT_CLOUD_INTERVAL,
     DEFAULT_GOAL_ML,
+    DEFAULT_PUSH_TOTALS,
     DEFAULT_REMINDER_INTERVAL,
     DEFAULT_REMINDER_STYLE,
     DEFAULT_WAKE_TIME,
@@ -182,7 +183,7 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         self.bottle_ml: float = float(opts.get(CONF_BOTTLE_ML, DEFAULT_BOTTLE_ML))
         # Upload bottle sips and drinks logged in HA to the cloud.
         self.upload_enabled: bool = self.has_cloud and opts.get(CONF_UPLOAD, True)
-        self.push_totals: bool = opts.get(CONF_PUSH_TOTALS, True)
+        self.push_totals: bool = opts.get(CONF_PUSH_TOTALS, DEFAULT_PUSH_TOTALS)
         self.reminders: bool = self.has_bottle and opts.get(CONF_REMINDERS, False)
         self.wake_s = time_to_seconds(opts.get(CONF_WAKE_TIME, DEFAULT_WAKE_TIME))
         self.bed_s = time_to_seconds(opts.get(CONF_BED_TIME, DEFAULT_BED_TIME))
@@ -198,6 +199,8 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         )
         self.ledger = Ledger()
         self.local_goal_ml: float = DEFAULT_GOAL_ML
+        # True once the user sets Local daily goal; until then it's a placeholder.
+        self.goal_set = False
         self.glow_colour: str | None = None
         self.raw_frames: list[dict[str, Any]] = []
         self.bottle_info: BottleInfo | None = None
@@ -256,6 +259,10 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         data = await self._store.async_load() or {}
         self.ledger = Ledger.from_dict(data.get("ledger"))
         self.local_goal_ml = float(data.get("goal_ml", DEFAULT_GOAL_ML))
+        # Before 0.4.0 the placeholder was saved too: only a changed value was set.
+        self.goal_set = bool(
+            data.get("goal_set", self.local_goal_ml != DEFAULT_GOAL_ML)
+        )
         self.glow_colour = data.get("glow_colour")
         self.raw_frames = data.get("raw_frames", [])[-MAX_RAW_FRAMES:]
         self.bottle_meta = data.get("bottle", {})
@@ -281,6 +288,7 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
             {
                 "ledger": self.ledger.to_dict(),
                 "goal_ml": self.local_goal_ml,
+                "goal_set": self.goal_set,
                 "glow_colour": self.glow_colour,
                 "raw_frames": self.raw_frames[-MAX_RAW_FRAMES:],
                 "bottle": self.bottle_meta,
@@ -722,11 +730,25 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         except BottleError as err:
             _LOGGER.debug("Could not update the bottle's settings: %s", err)
 
+    def known_goal(self, data: HidrateData) -> float | None:
+        """The goal, if it came from the cloud or the user set it; never the placeholder."""
+        if data.goal_source == "cloud" or self.goal_set:
+            return data.goal_ml
+        return None
+
     async def _write_settings(self, session: BottleSession) -> None:
-        """Today's total, goal, clock, reminder rows and sip glow, as needed."""
+        """Today's total, goal, clock, reminder rows and sip glow, as needed.
+
+        The bottle's own goal and total can't be read back, so nothing is written
+        unless the user asked for it: totals only with the option on (or reminders,
+        which need them), and the goal only once it is known.
+        """
         assert session.info is not None
         data = self._build()
-        plan = self.reminder_plan(data.goal_ml)
+        goal = self.known_goal(data)
+        # Reminder rows are spread over the goal: without a real one, don't remind.
+        plan = self.reminder_plan(goal) if goal is not None else None
+        push = self.push_totals or plan is not None
         today = dt_util.now().date().isoformat()
         rows_key = (
             repr((plan, session.info.firmware.raw, self.bottle_ml)) if plan else "off"
@@ -737,24 +759,21 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
         else:
             # Wipe once if we ever wrote reminders; otherwise leave the bottle's alone.
             write_rows = self.rows_written not in (None, "off")
-        if not (self.push_totals or plan or write_rows or self.sip_glow is not None):
+        if not (push or write_rows or self.sip_glow is not None):
             return
         now = dt_util.now()
         writes = p.settings_writes(
             fw=session.info.firmware,
             bottle_ml=self.bottle_ml,
-            today_ml=data.today_ml,
-            goal_ml=data.goal_ml,
+            today_ml=data.today_ml if push else None,
+            goal_ml=goal if push else None,
             now_s=now.hour * 3600 + now.minute * 60 + now.second,
             plan=plan,
             write_rows=write_rows,
             sip_glow=self.sip_glow,
         )
-        if not self.push_totals and plan is None:
-            # Reminders need today's total and goal; without them, respect the option.
-            skip = (p.CMD_TODAY_TOTAL, p.CMD_GOAL)
-            writes = [w for w in writes if not (w[0] == p.COMMANDS and w[1][0] in skip)]
-        await session.write_many(writes)
+        if writes:
+            await session.write_many(writes)
         if write_rows:
             self.rows_written, self.rows_date = rows_key, today
 
@@ -810,6 +829,7 @@ class HidrateCoordinator(DataUpdateCoordinator[HidrateData]):
 
     async def async_set_goal(self, goal_ml: float) -> None:
         self.local_goal_ml = goal_ml
+        self.goal_set = True
         await self._async_save()
         self._refresh_view()
 

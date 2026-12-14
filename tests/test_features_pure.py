@@ -2,6 +2,8 @@
 
 from datetime import UTC, date, datetime, timedelta
 
+import pytest
+
 from custom_components.hidrate_hybrid import protocol as p
 from custom_components.hidrate_hybrid.history import DailyHistory
 from custom_components.hidrate_hybrid.ledger import (
@@ -110,6 +112,29 @@ def test_no_plan_no_rows_only_totals():
         sip_glow=None,
     )
     assert [d[0] for _, d in writes] == [0x21, 0x22]
+
+
+def test_unknown_values_are_not_written():
+    kw = dict(fw=STEEL, bottle_ml=600, now_s=0, plan=None, write_rows=False)
+    only_total = p.settings_writes(today_ml=100, goal_ml=None, sip_glow=None, **kw)
+    assert [d[0] for _, d in only_total] == [0x21]
+    assert p.settings_writes(today_ml=None, goal_ml=None, sip_glow=None, **kw) == []
+    glow_only = p.settings_writes(today_ml=None, goal_ml=None, sip_glow=False, **kw)
+    assert glow_only == [(p.COMMANDS, bytes([0xB0]))]
+
+
+def test_reminders_refuse_an_unknown_goal():
+    with pytest.raises(ValueError):
+        p.settings_writes(
+            fw=STEEL,
+            bottle_ml=600,
+            today_ml=100,
+            goal_ml=None,
+            now_s=0,
+            plan=plan(),
+            write_rows=True,
+            sip_glow=None,
+        )
 
 
 def test_expected_by_now():

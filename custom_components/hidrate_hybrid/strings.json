@@ -93,7 +93,7 @@
           "bottle_ml": "Bottle size (mL)",
           "ble_interval": "Bluetooth sync every (minutes)",
           "cloud_interval": "Cloud sync every (minutes)",
-          "push_totals": "Send today's total and goal to the bottle (keeps its glow reminders right)",
+          "push_totals": "Send today's total and goal to the bottle (overwrites what the bottle holds; the goal is only sent once it was read from the cloud or you set Local daily goal)",
           "upload_to_cloud": "Upload to the HidrateSpark cloud (sips read over Bluetooth, and drinks logged in Home Assistant)"
         },
         "description": "Changes apply after the integration reloads (it does this for you).",
@@ -108,7 +108,7 @@
           },
           "glow_reminders": {
             "name": "Glow reminders (bottle)",
-            "description": "The bottle glows at each reminder time if you're behind on your goal. Up to 12 per day, spread from wake time to bedtime.",
+            "description": "The bottle glows at each reminder time if you're behind on your goal. Up to 12 per day, spread from wake time to bedtime. Reminders write today's total and goal to the bottle, and only start once the goal was read from the cloud or you set Local daily goal.",
             "data": {
               "reminders": "Turn on glow reminders",
               "reminder_interval": "Remind every",

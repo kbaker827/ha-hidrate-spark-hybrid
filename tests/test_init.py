@@ -86,15 +86,12 @@ async def test_bluetooth_only(hass: HomeAssistant, bottle):
     assert state(hass, "sensor.hidratespark_h2o1a2b3_water_left_in_bottle") == "300.0"
     # no cloud entities in Bluetooth-only mode
     assert hass.states.get("sensor.hidratespark_h2o1a2b3_last_cloud_sync") is None
-    # today's total + goal pushed to the bottle: 120/592 -> 20 hundredths; 2000/600 -> 333
-    assert (
-        "e3578b0d-caa7-46d6-b7c2-7331c08de044",
-        bytes([0x21, 0, 20]),
-    ) in bottle.writes
-    assert (
-        "e3578b0d-caa7-46d6-b7c2-7331c08de044",
-        bytes([0x22, 0x01, 0x4D]),
-    ) in bottle.writes
+    # By default nothing overwrites the bottle's own total or goal.
+    assert not [
+        d
+        for t, d in bottle.writes
+        if t == "e3578b0d-caa7-46d6-b7c2-7331c08de044" and d[0] in (0x21, 0x22)
+    ]
 
 
 async def test_goal_number(hass: HomeAssistant, bottle):

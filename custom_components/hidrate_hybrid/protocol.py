@@ -526,8 +526,8 @@ def settings_writes(
     *,
     fw: Firmware,
     bottle_ml: float,
-    today_ml: float,
-    goal_ml: float,
+    today_ml: float | None,
+    goal_ml: float | None,
     now_s: int,
     plan: ReminderPlan | None,
     write_rows: bool,
@@ -539,12 +539,19 @@ def settings_writes(
     met and the goal glow is on, so the bottle is left to its own strobe),
     5. the twelve rows (only when they changed, or ``plan`` is None to wipe),
     6. sip glow.
+
+    ``today_ml`` or ``goal_ml`` None: that value isn't written. A plan needs both.
     """
-    writes: list[tuple[str, bytes]] = [(COMMANDS, cmd_today_total(today_ml, fw))]
+    if plan is not None and (today_ml is None or goal_ml is None):
+        raise ValueError("Reminders need today's total and the goal")
+    writes: list[tuple[str, bytes]] = []
+    if today_ml is not None:
+        writes.append((COMMANDS, cmd_today_total(today_ml, fw)))
     if plan is not None or write_rows:
         goal_glow = plan.goal_glow if plan else False
         writes.append((SCHEDULE, GOAL_GLOW_ON if goal_glow else GOAL_GLOW_OFF))
-    writes.append((COMMANDS, cmd_goal(goal_ml, bottle_ml)))
+    if goal_ml is not None:
+        writes.append((COMMANDS, cmd_goal(goal_ml, bottle_ml)))
     if plan is not None and not (plan.goal_glow and today_ml >= goal_ml):
         writes.append((SCHEDULE, cmd_clock(now_s)))
     if write_rows:

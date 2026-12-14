@@ -26,7 +26,9 @@ CONF_UPLOAD: Final = "upload_to_cloud"
 CONF_PUSH_TOTALS: Final = "push_totals"
 
 DEFAULT_BOTTLE_ML: Final = 621  # the common 21 oz PRO / Steel
-DEFAULT_GOAL_ML: Final = 2000
+DEFAULT_GOAL_ML: Final = 2000  # shown until a goal is set or read; never sent
+# Off: a sync never overwrites what the bottle holds unless the user asks.
+DEFAULT_PUSH_TOTALS: Final = False
 DEFAULT_BLE_INTERVAL: Final = 15  # minutes
 DEFAULT_CLOUD_INTERVAL: Final = 15  # minutes
 MIN_INTERVAL: Final = 5
