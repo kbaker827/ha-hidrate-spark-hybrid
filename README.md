@@ -55,6 +55,8 @@ Options → **Glow reminders**. The bottle glows at each reminder time if you're
 on your goal (up to 12 a day, from wake time to bedtime), and can strobe when you hit
 the goal. Reminder times live on the bottle, so they work even when Home Assistant
 can't reach it. Turning reminders off clears them from the bottle.
+Reminders write today's total and goal to the bottle, so they only start once the goal
+was read from the cloud or you set **Local daily goal**.
 
 ### Log a drink
 
@@ -154,7 +156,7 @@ actions:
 
 * **Bottle size** – used to turn the bottle's sensor readings into mL. 621 mL = 21 oz PRO/Steel, 946 mL = 32 oz.
 * **Bluetooth / cloud sync interval** – default 15 minutes. The bottle is also synced soon after it comes back into range.
-* **Send today's total and goal to the bottle** – keeps the bottle's own progress glow right.
+* **Send today's total and goal to the bottle** – off by default. Keeps the bottle's own progress glow in step with Home Assistant, but overwrites what the bottle holds (it can't be read back first). The goal is only sent once it was read from the cloud or you set **Local daily goal**; the 2000 mL placeholder is never sent.
 * **Upload to the cloud** – sips read over Bluetooth and drinks you log in Home Assistant.
 * **Your day** – wake time and bedtime, for *Behind pace* and reminder times.
 * **Glow reminders** – see above.

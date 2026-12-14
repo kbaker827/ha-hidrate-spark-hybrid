@@ -61,7 +61,18 @@ async def test_reminders_written_once_then_wiped(hass: HomeAssistant):
     bottle = FakeBottle()
     entry = entry_for(reminders=True, reminder_interval=120)
     await setup(hass, entry, bottle)
+    # Only the 2000 mL placeholder goal so far: no reminders, nothing written.
+    assert rows_in(bottle) == [] and all(d[0] != 0x22 for _, d in bottle.writes)
+
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.bottle_local_daily_goal", "value": 1800},
+        blocking=True,
+    )
+    await sync_again(hass, entry, bottle)
     assert len(rows_in(bottle)) == 12
+    assert (p.COMMANDS, p.cmd_goal(1800, 600)) in bottle.writes
     assert (p.SCHEDULE, p.GOAL_GLOW_ON) in bottle.writes
 
     bottle.writes.clear()

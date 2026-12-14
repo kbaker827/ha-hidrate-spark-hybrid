@@ -59,6 +59,7 @@ from .const import (
     DEFAULT_BLE_INTERVAL,
     DEFAULT_BOTTLE_ML,
     DEFAULT_CLOUD_INTERVAL,
+    DEFAULT_PUSH_TOTALS,
     DEFAULT_REMINDER_INTERVAL,
     DEFAULT_REMINDER_STYLE,
     DEFAULT_WAKE_TIME,
@@ -422,7 +423,10 @@ class HidrateOptionsFlow(OptionsFlow):
                 )
             ] = number(MIN_INTERVAL, MAX_INTERVAL, "min")
             fields[
-                vol.Required(CONF_PUSH_TOTALS, default=o.get(CONF_PUSH_TOTALS, True))
+                vol.Required(
+                    CONF_PUSH_TOTALS,
+                    default=o.get(CONF_PUSH_TOTALS, DEFAULT_PUSH_TOTALS),
+                )
             ] = bool
         if has_cloud:
             fields[
