@@ -293,7 +293,7 @@ class HidrateConfigFlow(ConfigFlow, domain=DOMAIN):
                 await self.async_set_unique_id(f"cloud-{creds[CONF_USER_ID]}")
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
-                    title=f"HidrateSpark ({user_input[CONF_USERNAME]})",
+                    title="HidrateSpark account",
                     data={CONF_MODE: MODE_CLOUD, **creds},
                 )
         return self.async_show_form(
