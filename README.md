@@ -4,6 +4,8 @@
 
 # HidrateSpark Hybrid for Home Assistant
 
+[![Buy Me a Coffee](https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png)](https://buymeacoffee.com/goofoo)
+
 Track your HidrateSpark smart water bottle in Home Assistant, using **any of three
 ways** to connect:
 
